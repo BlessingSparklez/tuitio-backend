@@ -86,6 +86,10 @@ func (s *Server) routes() []route {
 		{"GET", "/api/activity/stream", s.activityStream},
 		{"GET", "/api/stats", s.stats},
 		{"GET", "/api/indexer", s.indexer},
+		{"GET", "/api/notification-preferences/{address}", s.getNotificationPreferences},
+		{"POST", "/api/notification-preferences", s.createNotificationPreferences},
+		{"PUT", "/api/notification-preferences/{address}", s.updateNotificationPreferences},
+		{"DELETE", "/api/notification-preferences/{address}", s.deleteNotificationPreferences},
 		{"GET", "/openapi.json", s.openapi},
 	}
 }
@@ -132,6 +136,10 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 			"GET /api/activity/stream",
 			"GET /api/stats",
 			"GET /api/indexer",
+			"GET /api/notification-preferences/{address}",
+			"POST /api/notification-preferences",
+			"PUT /api/notification-preferences/{address}",
+			"DELETE /api/notification-preferences/{address}",
 			"GET /metrics",
 			"GET /openapi.json",
 		},
