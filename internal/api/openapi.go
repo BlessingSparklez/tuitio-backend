@@ -80,6 +80,23 @@ func openAPIPaths() map[string]any {
 				},
 			},
 		},
+		"/api/institutions/{address}/grants": map[string]any{
+			"get": map[string]any{
+				"summary":     "List the grants of one institution",
+				"operationId": "listInstitutionGrants",
+				"parameters": []map[string]any{
+					pathParam("address", "Stellar account address of the institution"),
+					queryParam("status", "Filter by grant status (e.g. active)"),
+					queryParam("limit", "Page size (default 50, max 200)"),
+					queryParam("cursor", "Opaque cursor from a previous page's next_cursor"),
+				},
+				"responses": map[string]any{
+					"200": responseRef("GrantPage"),
+					"400": errorResponse(),
+					"404": errorResponse(),
+				},
+			},
+		},
 		"/api/grants": map[string]any{
 			"get": map[string]any{
 				"summary":     "List grants, optionally filtered",
@@ -332,6 +349,14 @@ func openAPISchemas() map[string]any {
 			},
 		},
 		"Grants": arrayOf("Grant"),
+		"GrantPage": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"items":       arrayOf("Grant"),
+				"next_cursor": str(),
+				"next_url":    str(),
+			},
+		},
 		"DueTerm": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
