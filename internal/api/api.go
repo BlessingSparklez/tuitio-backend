@@ -141,6 +141,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/institutions", s.institutions},
 		{"GET", "/api/institutions/{address}", s.institution},
 		{"GET", "/api/institutions/{address}/stats", s.institutionStats},
+		{"GET", "/api/institutions/{address}/grants", s.institutionGrants},
 		{"GET", "/api/institutions/{address}/reviews", s.institutionReviews},
 		{"POST", "/api/institutions/{address}/reviews", s.submitInstitutionReview},
 		{"POST", "/api/reviews", s.submitReview},
@@ -321,6 +322,40 @@ func (s *Server) institutionStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// institutionGrants lists the grants directed at one institution. It is sugar
+// over GET /api/grants?institution=<address> that first confirms the
+// institution exists so an unknown address returns 404 rather than an empty
+// page.
+func (s *Server) institutionGrants(w http.ResponseWriter, r *http.Request) {
+	if !allowQueryParams(w, r, "status", "limit", "cursor") {
+		return
+	}
+	address := r.PathValue("address")
+	if _, err := s.store.Institution(r.Context(), address); errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "institution not found")
+		return
+	} else if err != nil {
+		writeInternal(w, r, "institution grants", err)
+		return
+	}
+	limit, cursor, ok := s.pageParams(w, r)
+	if !ok {
+		return
+	}
+	if cursor != "" {
+		if _, err := store.DecodeGrantCursor(cursor); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid cursor")
+			return
+		}
+	}
+	items, next, err := s.store.GrantsPage(r.Context(), "", address, r.URL.Query().Get("status"), cursor, limit)
+	if err != nil {
+		writeInternal(w, r, "institution grants", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": next, "next_url": nextPageURL(r, next)})
 }
 
 type reviewRequest struct {
@@ -737,8 +772,28 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	}
 }
 
+// problem is an RFC 7807 problem details body. error is kept as an extension
+// member so older clients that read {"error": ...} keep working.
+type problem struct {
+	Type   string `json:"type"`
+	Title  string `json:"title"`
+	Status int    `json:"status"`
+	Detail string `json:"detail"`
+	Error  string `json:"error"`
+}
+
 func writeError(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]string{"error": msg})
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(code)
+	if err := json.NewEncoder(w).Encode(problem{
+		Type:   "about:blank",
+		Title:  http.StatusText(code),
+		Status: code,
+		Detail: msg,
+		Error:  msg,
+	}); err != nil {
+		slog.Default().Error("write error response", "error", err)
+	}
 }
 
 // writeProblem returns an RFC 9457 problem-details body. Authentication

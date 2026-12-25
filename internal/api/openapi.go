@@ -125,6 +125,24 @@ func openAPIPaths() map[string]any {
 				},
 			},
 		},
+		"/api/institutions/{address}/grants": map[string]any{
+			"get": map[string]any{
+				"summary":     "List grants directed at one institution",
+				"operationId": "listInstitutionGrants",
+				"parameters": []map[string]any{
+					pathParam("address", "Stellar account address of the institution"),
+					queryParam("status", "Filter by grant status (e.g. active)"),
+					pageLimitParam(),
+					queryParam("cursor", "Opaque cursor returned as next_cursor on the previous page"),
+				},
+				"responses": map[string]any{
+					"200": responseRef("GrantPage"),
+					"400": errorResponse(),
+					"404": errorResponse(),
+					"504": errorResponse(),
+				},
+			},
+		},
 		"/api/institutions/{address}/reviews": map[string]any{
 			"get": map[string]any{
 				"summary":     "List reviews and cached rating for an institution",
@@ -369,8 +387,15 @@ func openAPISchemas() map[string]any {
 	integer64 := func() map[string]any { return map[string]any{"type": "integer", "format": "int64"} }
 	return map[string]any{
 		"Error": map[string]any{
-			"type":       "object",
-			"properties": map[string]any{"error": str()},
+			"type": "object",
+			"properties": map[string]any{
+				"type":   str(),
+				"title":  str(),
+				"status": integer(),
+				"detail": str(),
+				"error":  str(),
+			},
+			"required": []string{"type", "title", "status", "detail"},
 		},
 		"Problem": map[string]any{
 			"type": "object",
@@ -631,9 +656,9 @@ func problemResponse() map[string]any {
 
 func errorResponse() map[string]any {
 	return map[string]any{
-		"description": "Error",
+		"description": "RFC 7807 problem details",
 		"content": map[string]any{
-			"application/json": map[string]any{
+			"application/problem+json": map[string]any{
 				"schema": map[string]any{"$ref": "#/components/schemas/Error"},
 			},
 		},
