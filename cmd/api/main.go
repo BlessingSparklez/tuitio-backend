@@ -130,6 +130,9 @@ func main() {
 		Addr:              net.JoinHostPort(cfg.Host, cfg.Port),
 		Handler:           api.NewHandler(apiServer, cfg.AllowedOrigins, cfg.CacheMaxAge),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 	// Dropping SSE clients here (rather than waiting for the shutdown timeout
 	// to kill their connections) lets them see a clean stream end.

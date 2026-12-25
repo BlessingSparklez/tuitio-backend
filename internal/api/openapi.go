@@ -98,7 +98,7 @@ func openAPIPaths() map[string]any {
 				"summary":     "List all registered institutions",
 				"operationId": "listInstitutions",
 				"parameters":  paginationParams(),
-				"responses":   map[string]any{"200": responseRef("InstitutionPage"), "400": errorResponse()},
+				"responses":   map[string]any{"200": responseRef("InstitutionPage"), "400": errorResponse(), "504": errorResponse()},
 			},
 		},
 		"/api/institutions/{address}": map[string]any{
@@ -109,6 +109,7 @@ func openAPIPaths() map[string]any {
 				"responses": map[string]any{
 					"200": responseRef("Institution"),
 					"404": errorResponse(),
+					"504": errorResponse(),
 				},
 			},
 		},
@@ -120,6 +121,7 @@ func openAPIPaths() map[string]any {
 				"responses": map[string]any{
 					"200": responseRef("InstitutionStats"),
 					"404": errorResponse(),
+					"504": errorResponse(),
 				},
 			},
 		},
@@ -168,7 +170,7 @@ func openAPIPaths() map[string]any {
 					pageLimitParam(),
 					queryParam("cursor", "Opaque cursor returned as next_cursor on the previous page"),
 				},
-				"responses": map[string]any{"200": responseRef("GrantPage"), "400": errorResponse()},
+				"responses": map[string]any{"200": responseRef("GrantPage"), "400": errorResponse(), "504": errorResponse()},
 			},
 		},
 		"/api/grants/due": map[string]any{
@@ -182,6 +184,7 @@ func openAPIPaths() map[string]any {
 				"responses": map[string]any{
 					"200": responseRef("DueTerms"),
 					"400": errorResponse(),
+					"504": errorResponse(),
 				},
 			},
 		},
@@ -194,6 +197,7 @@ func openAPIPaths() map[string]any {
 					"200": responseRef("Grant"),
 					"400": errorResponse(),
 					"404": errorResponse(),
+					"504": errorResponse(),
 				},
 			},
 		},
@@ -206,6 +210,20 @@ func openAPIPaths() map[string]any {
 					"200": responseRef("Terms"),
 					"400": errorResponse(),
 					"404": errorResponse(),
+					"504": errorResponse(),
+				},
+			},
+		},
+		"/api/grants/{id}/lifecycle": map[string]any{
+			"get": map[string]any{
+				"summary":     "Grant and term state transitions in chain order",
+				"operationId": "getGrantLifecycle",
+				"parameters":  []map[string]any{pathParam("id", "Numeric grant id")},
+				"responses": map[string]any{
+					"200": responseRef("GrantLifecycle"),
+					"400": errorResponse(),
+					"404": errorResponse(),
+					"504": errorResponse(),
 				},
 			},
 		},
@@ -229,7 +247,7 @@ func openAPIPaths() map[string]any {
 				"summary":     "Recent indexed activity",
 				"operationId": "listActivity",
 				"parameters":  paginationParams(),
-				"responses":   map[string]any{"200": responseRef("ActivityPage"), "400": errorResponse()},
+				"responses":   map[string]any{"200": responseRef("ActivityPage"), "400": errorResponse(), "504": errorResponse()},
 			},
 		},
 		"/api/activity/stream": map[string]any{
@@ -310,14 +328,20 @@ func openAPIPaths() map[string]any {
 			"get": map[string]any{
 				"summary":     "Aggregate counts across the read model",
 				"operationId": "getStats",
-				"responses":   map[string]any{"200": responseRef("Stats")},
+				"responses": map[string]any{
+					"200": responseRef("Stats"),
+					"504": errorResponse(),
+				},
 			},
 		},
 		"/api/indexer": map[string]any{
 			"get": map[string]any{
 				"summary":     "Indexer progress and skipped-history report",
 				"operationId": "getIndexerStatus",
-				"responses":   map[string]any{"200": responseRef("IndexerStatus")},
+				"responses": map[string]any{
+					"200": responseRef("IndexerStatus"),
+					"504": errorResponse(),
+				},
 			},
 		},
 		"/openapi.json": map[string]any{
@@ -451,6 +475,29 @@ func openAPISchemas() map[string]any {
 			},
 		},
 		"Terms": arrayOf("Term"),
+		"GrantLifecycleTransition": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"entity":           str(),
+				"term_index":       nullable("integer", ""),
+				"from_state":       nullable("string", ""),
+				"to_state":         str(),
+				"timestamp":        map[string]any{"type": "string", "format": "date-time"},
+				"timestamp_source": str(),
+				"actor":            nullable("string", ""),
+				"duration_seconds": nullable("integer", ""),
+				"ledger":           integer(),
+				"event":            str(),
+				"tx_hash":          str(),
+			},
+		},
+		"GrantLifecycle": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"grant_id":    integer(),
+				"transitions": arrayOf("GrantLifecycleTransition"),
+			},
+		},
 		"TermDetail": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -467,13 +514,64 @@ func openAPISchemas() map[string]any {
 		"Activity": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"ledger":    integer64(),
-				"tx_hash":   str(),
-				"contract":  str(),
-				"event":     str(),
-				"payload":   map[string]any{},
-				"seen_at":   map[string]any{"type": "string", "format": "date-time"},
-				"event_xdr": str(),
+				"event_id":         str(),
+				"ledger":           integer64(),
+				"ledger_closed_at": nullable("string", "date-time"),
+				"tx_hash":          str(),
+				"contract":         str(),
+				"event":            str(),
+				"payload":          map[string]any{},
+				"seen_at":          map[string]any{"type": "string", "format": "date-time"},
+				"event_xdr":        str(),
+			},
+		},
+		"ActivityList": arrayOf("Activity"),
+		"SubscriptionRequest": map[string]any{
+			"type":     "object",
+			"required": []string{"address", "target_type", "target_id", "channel"},
+			"properties": map[string]any{
+				"address":     str(),
+				"target_type": str(),
+				"target_id":   str(),
+				"channel":     str(),
+				"webhook_url": str(),
+			},
+		},
+		"Subscription": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"id":          integer(),
+				"address":     str(),
+				"target_type": str(),
+				"target_id":   str(),
+				"channel":     str(),
+				"webhook_url": str(),
+				"created_at":  map[string]any{"type": "string", "format": "date-time"},
+			},
+		},
+		"SubscriptionList": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"items": arrayOf("Subscription"),
+			},
+		},
+		"Notification": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"id":              integer(),
+				"subscription_id": integer(),
+				"ledger":          integer(),
+				"tx_hash":         str(),
+				"contract":        str(),
+				"event":           str(),
+				"payload":         map[string]any{},
+				"channel":         str(),
+				"webhook_url":     str(),
+				"status":          str(),
+				"attempts":        integer(),
+				"last_error":      str(),
+				"created_at":      map[string]any{"type": "string", "format": "date-time"},
+				"delivered_at":    nullable("string", "date-time"),
 			},
 		},
 		"ActivityPage": pageOf("Activity"),
