@@ -25,6 +25,10 @@ type Config struct {
 	DBConnectMaxWaitSeconds  int // how long to retry the initial DB connection on boot
 	DBMaxConns               int32
 	DBMaxConnLifetimeSeconds int
+	AuthEnabled              bool   // require credentials on /api/*
+	AuthJWKSURL              string // RS256 JWKS endpoint; empty disables JWT
+	AuthIssuer               string // optional expected iss claim
+	AuthAudience             string // optional expected aud claim
 }
 
 // Load reads configuration and fails fast on anything missing or malformed.
@@ -120,7 +124,32 @@ func Load() (Config, error) {
 	}
 	c.DBMaxConnLifetimeSeconds = dbMaxLife
 
+	// Authentication is on by default: /api/* requires an API key or JWT out of
+	// the box. AUTH_ENABLED=false is the explicit opt-out for local development
+	// or a deliberately public instance.
+	authEnabled, err := strconv.ParseBool(getenv("AUTH_ENABLED", "true"))
+	if err != nil {
+		return c, fmt.Errorf("AUTH_ENABLED must be a boolean")
+	}
+	c.AuthEnabled = authEnabled
+	c.AuthJWKSURL = strings.TrimSpace(os.Getenv("AUTH_JWKS_URL"))
+	c.AuthIssuer = strings.TrimSpace(os.Getenv("AUTH_ISSUER"))
+	c.AuthAudience = strings.TrimSpace(os.Getenv("AUTH_AUDIENCE"))
+	if c.AuthJWKSURL != "" && !strings.HasPrefix(c.AuthJWKSURL, "https://") && !strings.HasPrefix(c.AuthJWKSURL, "http://") {
+		return c, fmt.Errorf("AUTH_JWKS_URL must be an http(s) URL")
+	}
 	return c, nil
+}
+
+// AuthMode describes how /api/* is protected, for the boot log.
+func (c Config) AuthMode() string {
+	if !c.AuthEnabled {
+		return "disabled"
+	}
+	if c.AuthJWKSURL == "" {
+		return "api-key only"
+	}
+	return "jwt+api-key"
 }
 
 func getenv(key, fallback string) string {

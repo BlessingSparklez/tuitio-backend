@@ -138,7 +138,7 @@ curl -N 'localhost:8080/api/subscriptions/stream?address=GWATCHER'  # SSE delive
 testnet indexer and the API, so you can exercise the real endpoints:
 
 ```bash
-go run ./cmd/devstack                 # API on :8080
+go run ./cmd/devstack                 # API on :8080 (auth off for local use)
 curl -s localhost:8080/api/stats      # protocol counters
 curl -s localhost:8080/openapi.json   # the full, drift-tested API contract
 ```
@@ -239,7 +239,25 @@ default 120), `DB_CONNECT_MAX_WAIT_SECONDS` (how long to retry the initial
 database connection on boot before exiting, so a database that is still waking
 or was just recreated does not crash-loop the service; default 60, 0 to fail
 fast), `LOG_FORMAT` (JSON by default; set to `text` for human-readable output),
-and `LOG_LEVEL` (`debug`, `info`, `warn`, or `error`; defaults to `info`).
+`LOG_LEVEL` (`debug`, `info`, `warn`, or `error`; defaults to `info`),
+`AUTH_ENABLED` (require credentials on `/api/*`; default `true`),
+`AUTH_JWKS_URL` (RS256 signing keys; leave empty to accept API keys only),
+`AUTH_ISSUER` and `AUTH_AUDIENCE` (optional JWT claim checks).
+
+### Authentication
+
+`/api/*` requires credentials by default. A request must send either an
+`Authorization: Bearer <JWT>` header with an RS256 token signed by a key in
+`AUTH_JWKS_URL`, or an `X-API-Key` header whose key is active in the
+`api_keys` table. A missing or invalid credential gets `401` with an
+`application/problem+json` body. The root descriptor, probes, `/openapi.json`
+and `/metrics` stay public. Register a key (only its SHA-256 digest is stored)
+with `store.AddAPIKey`, and disable it with `store.RevokeAPIKey`.
+
+Set `AUTH_ENABLED=false` only for local development or a deliberately public
+instance. `cmd/devstack` runs with authentication off so the quick-start `curl`
+commands work without a key. A deployed instance that keeps the default needs
+an API key or `AUTH_JWKS_URL` before clients can call `/api/*`.
 
 ## Deployment
 

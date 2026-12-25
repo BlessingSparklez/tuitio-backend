@@ -31,12 +31,22 @@ const defaultStatsCacheTTL = 2 * time.Second
 type Server struct {
 	store         *store.Store
 	broker        *activity.Broker
+	auth          *authConfig
 	readyMaxStale time.Duration
 	statsCacheTTL time.Duration
 }
 
+// New returns a Server whose /api/* routes require credentials: an API key in
+// the store's api_keys table, or a JWT once WithAuth sets a JWKS endpoint. Use
+// WithoutAuth only for a deliberately public server.
 func New(st *store.Store) *Server {
-	return &Server{store: st, readyMaxStale: defaultReadyMaxStale, statsCacheTTL: defaultStatsCacheTTL}
+	s := &Server{store: st, readyMaxStale: defaultReadyMaxStale, statsCacheTTL: defaultStatsCacheTTL}
+	cfg := AuthConfig{}
+	if st != nil {
+		cfg.APIKeys = st
+	}
+	s.auth = newAuthConfig(cfg)
+	return s
 }
 
 // WithStatsCacheTTL sets how long GET /api/stats may serve a cached aggregate
@@ -620,6 +630,23 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// writeProblem returns an RFC 9457 problem-details body. Authentication
+// failures use it so a client gets one predictable shape (type, title, status,
+// detail) instead of guessing at the API's error envelope.
+func writeProblem(w http.ResponseWriter, code int, detail string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(code)
+	title := http.StatusText(code)
+	if err := json.NewEncoder(w).Encode(map[string]any{
+		"type":   "about:blank",
+		"title":  title,
+		"status": code,
+		"detail": detail,
+	}); err != nil {
+		slog.Default().Error("write problem response", "error", err)
+	}
 }
 
 func writeInternal(w http.ResponseWriter, r *http.Request, op string, err error) {
