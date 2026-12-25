@@ -89,7 +89,9 @@ func (s *Server) routes() []route {
 		{"GET", "/api/institutions", s.institutions},
 		{"GET", "/api/institutions/{address}", s.institution},
 		{"GET", "/api/institutions/{address}/stats", s.institutionStats},
-		{"GET", "/api/institutions/{address}/grants", s.institutionGrants},
+		{"GET", "/api/institutions/{address}/reviews", s.institutionReviews},
+		{"POST", "/api/institutions/{address}/reviews", s.submitInstitutionReview},
+		{"POST", "/api/reviews", s.submitReview},
 		{"GET", "/api/grants", s.grants},
 		{"GET", "/api/grants/due", s.dueTerms},
 		{"GET", "/api/grants/{id}", s.grant},
@@ -273,39 +275,68 @@ func (s *Server) institutionStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
-// institutionGrants is the resource-shaped form of
-// GET /api/grants?institution={address}: clients that already hold an
-// institution address get its grants without assembling a query filter. It
-// returns the same {items, next_cursor, next_url} envelope as every other list
-// endpoint, honours ?status= the same way, and 404s for an address that is not
-// a known institution rather than returning an empty list that looks like a
-// school with no grants.
-func (s *Server) institutionGrants(w http.ResponseWriter, r *http.Request) {
-	address := r.PathValue("address")
-	limit, cursor, ok := s.pageParams(w, r)
-	if !ok {
+type reviewRequest struct {
+	Sponsor     string `json:"sponsor"`
+	Institution string `json:"institution"`
+	Rating      int    `json:"rating"`
+	Text        string `json:"text"`
+	Review      string `json:"review"`
+}
+
+func (s *Server) institutionReviews(w http.ResponseWriter, r *http.Request) {
+	reviews, rating, err := s.store.InstitutionReviews(r.Context(), r.PathValue("address"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "institution not found")
 		return
 	}
-	if cursor != "" {
-		if _, err := store.DecodeGrantCursor(cursor); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid cursor")
-			return
-		}
-	}
-	if _, err := s.store.Institution(r.Context(), address); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "institution not found")
-			return
-		}
-		writeInternal(w, r, "get institution", err)
-		return
-	}
-	items, next, err := s.store.GrantsPage(r.Context(), "", address, r.URL.Query().Get("status"), cursor, limit)
 	if err != nil {
-		writeInternal(w, r, "list institution grants", err)
+		writeInternal(w, r, "get institution reviews", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": next, "next_url": nextPageURL(r, next)})
+	writeJSON(w, http.StatusOK, map[string]any{"reviews": reviews, "rating": rating})
+}
+
+func (s *Server) submitInstitutionReview(w http.ResponseWriter, r *http.Request) {
+	var req reviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	req.Institution = r.PathValue("address")
+	s.submitReviewRequest(w, r, req)
+}
+
+func (s *Server) submitReview(w http.ResponseWriter, r *http.Request) {
+	var req reviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	s.submitReviewRequest(w, r, req)
+}
+
+func (s *Server) submitReviewRequest(w http.ResponseWriter, r *http.Request, req reviewRequest) {
+	if req.Text == "" {
+		req.Text = req.Review
+	}
+	if req.Sponsor == "" || req.Institution == "" {
+		writeError(w, http.StatusBadRequest, "sponsor and institution are required")
+		return
+	}
+	review, err := s.store.SubmitReview(r.Context(), req.Institution, req.Sponsor, req.Rating, req.Text)
+	if errors.Is(err, store.ErrNoCompletedGrant) {
+		writeError(w, http.StatusForbidden, "sponsor has no completed grant for institution")
+		return
+	}
+	if errors.Is(err, store.ErrReviewExists) {
+		writeError(w, http.StatusConflict, "review already exists")
+		return
+	}
+	if err != nil {
+		writeInternal(w, r, "submit review", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, review)
 }
 
 func (s *Server) grants(w http.ResponseWriter, r *http.Request) {
