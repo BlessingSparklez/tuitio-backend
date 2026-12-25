@@ -27,7 +27,7 @@ func (m *corsMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id")
 		w.Header().Set("Access-Control-Max-Age", "86400")
 	}
 	if r.Method == http.MethodOptions {
@@ -60,6 +60,7 @@ func NewHandler(s *Server, origins []string, maxAge ...int) http.Handler {
 		age = maxAge[0]
 	}
 	var handler http.Handler = newCORSMiddleware(origins, newCacheMiddleware(age, s.Routes()))
+	handler = s.SecurityHeadersMiddleware(handler)
 	handler = s.LoggingMiddleware(handler)
 	handler = s.RequestIDMiddleware(handler)
 	return handler
