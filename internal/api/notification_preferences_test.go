@@ -163,10 +163,10 @@ func TestNotificationPreferencesValidation(t *testing.T) {
 			if rec.Code != c.want {
 				t.Errorf("status = %d, want %d (body %s)", rec.Code, c.want, rec.Body.String())
 			}
-			var body map[string]string
+			var body map[string]any
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Errorf("error body is not JSON: %s", rec.Body.String())
-			} else if body["error"] == "" {
+			} else if msg, _ := body["error"].(string); msg == "" {
 				t.Errorf("error body missing error field: %s", rec.Body.String())
 			}
 		})
